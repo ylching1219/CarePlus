@@ -36,6 +36,24 @@ namespace CarePlus.API.Repository
                 .ToListAsync();
         }
 
+        public async Task<List<MedicineBatch>> GetAvailableBatchesForUpdateAsync(
+            string medicineId, DateTime availableAt, CancellationToken cancellationToken = default)
+        {
+            if (_context.Database.CurrentTransaction == null)
+            {
+                throw new InvalidOperationException("An active transaction is required to lock medicine batches.");
+            }
+
+            return await _context.MedicineBatches
+                .FromSqlInterpolated($"""
+                    SELECT * FROM `MedicineBatches`
+                    WHERE `MedicineId` = {medicineId} AND `StockQuantity` > 0 AND `ExpiryDate` > {availableAt}
+                    ORDER BY `ExpiryDate`, `BatchId`
+                    FOR UPDATE
+                    """)
+                .ToListAsync(cancellationToken);
+        }
+
         public async Task<bool> UpdateMedicineBatchAsync(MedicineBatch medicineBatch)
         {
             _context.MedicineBatches.Update(medicineBatch);

@@ -4,12 +4,14 @@ using CarePlus.API.Extension;
 using CarePlus.API.Models.DispenseRec;
 using CarePlus.API.Models.Invoice;
 using CarePlus.API.Models.Prescription;
+using CarePlus.API.Repository.Interface;
 using CarePlus.API.Services.CounterServices.Interface;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarePlus.API.Services.PrescriptionServices;
 
-public class PrescriptionServices(AppDbContext db, ICounterServices counters)
+public class PrescriptionServices(
+    AppDbContext db, ICounterServices counters, IMedicineBatchRepository medicineBatchRepository)
 {
     private const string Pending = "Pending";
     private const string Preparing = "Preparing";
@@ -135,6 +137,12 @@ public class PrescriptionServices(AppDbContext db, ICounterServices counters)
                         "Check the prescription quantities and medicine prices before completing pickup.", 400);
                 }
 
+                if (!await TryDeductStockAsync(id, completedAt, cancellationToken))
+                {
+                    return ApiResponse<PrescriptionSummaryResponse>.Fail(
+                        "Not enough unexpired medicine stock to complete pickup. Replenish stock or review the prescription.", 409);
+                }
+
                 var billingError = await IssuePickupInvoiceAsync(prescription, medicineTotal.Value, completedAt, cancellationToken);
                 if (billingError != null)
                 {
@@ -182,6 +190,37 @@ public class PrescriptionServices(AppDbContext db, ICounterServices counters)
         }
 
         return total > 0 ? total : null;
+    }
+
+    private async Task<bool> TryDeductStockAsync(
+        string prescriptionId, DateTime completedAt, CancellationToken cancellationToken)
+    {
+        var quantities = await db.PrescriptionItems.AsNoTracking()
+            .Where(item => item.PrescriptionId == prescriptionId)
+            .GroupBy(item => item.MedicineId)
+            .Select(group => new { MedicineId = group.Key, Quantity = group.Sum(item => (long)item.Quantity) })
+            .ToListAsync(cancellationToken);
+
+        if (quantities.Count == 0 || quantities.Any(line => line.Quantity <= 0)) return false;
+
+        foreach (var line in quantities.OrderBy(line => line.MedicineId, StringComparer.Ordinal))
+        {
+            var batches = await medicineBatchRepository.GetAvailableBatchesForUpdateAsync(
+                line.MedicineId, completedAt, cancellationToken);
+
+            if (batches.Sum(batch => (long)batch.StockQuantity) < line.Quantity) return false;
+
+            var remaining = line.Quantity;
+            foreach (var batch in batches)
+            {
+                if (remaining == 0) break;
+                var taken = (int)Math.Min((long)batch.StockQuantity, remaining);
+                batch.StockQuantity -= taken;
+                remaining -= taken;
+            }
+        }
+
+        return true;
     }
 
     private async Task<string?> IssuePickupInvoiceAsync(

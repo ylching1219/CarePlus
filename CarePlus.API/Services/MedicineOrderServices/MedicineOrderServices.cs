@@ -3,6 +3,7 @@ using CarePlus.API.DTO.MedicineOrderDTO;
 using CarePlus.API.Extension;
 using CarePlus.API.Models.OrderItem;
 using CarePlus.API.Options;
+using CarePlus.API.Repository.Interface;
 using InvoiceRow = CarePlus.API.Models.Invoice.Invoice;
 using PaymentRow = CarePlus.API.Models.Payment.Payment;
 using CarePlus.API.Services.CounterServices.Interface;
@@ -31,17 +32,20 @@ namespace CarePlus.API.Services.MedicineOrderServices
         private readonly AppDbContext _db;
         private readonly AddressGeocoder _geocoder;
         private readonly ICounterServices _counters;
+        private readonly IMedicineBatchRepository _medicineBatchRepository;
         private readonly StripeOptions _stripe;
 
         public MedicineOrderServices(
             AppDbContext db,
             AddressGeocoder geocoder,
             ICounterServices counters,
-            IOptions<StripeOptions> stripe)
+            IOptions<StripeOptions> stripe,
+            IMedicineBatchRepository medicineBatchRepository)
         {
             _db = db;
             _geocoder = geocoder;
             _counters = counters;
+            _medicineBatchRepository = medicineBatchRepository;
             _stripe = stripe.Value;
         }
 
@@ -536,17 +540,8 @@ namespace CarePlus.API.Services.MedicineOrderServices
                     return false;
                 }
 
-                var batches = await _db.MedicineBatches
-                    .FromSqlRaw(
-                        """
-                        SELECT * FROM `MedicineBatches`
-                        WHERE `MedicineId` = {0} AND `StockQuantity` > 0 AND `ExpiryDate` > {1}
-                        ORDER BY `ExpiryDate`
-                        FOR UPDATE
-                        """,
-                        line.MedicineId,
-                        now)
-                    .ToListAsync();
+                var batches = await _medicineBatchRepository.GetAvailableBatchesForUpdateAsync(
+                    line.MedicineId, now);
 
                 var left = line.Quantity;
                 foreach (var batch in batches)
