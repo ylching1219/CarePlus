@@ -13,6 +13,6 @@ namespace CarePlus.API.Services.PatientServices.Interface
 
         Task<ApiResponse<object>> RetrieveAllActivePatientAsync();
 
-        Task<ApiResponse<object>> UpdatePatientAsync();
+        Task<ApiResponse<object>> UpdatePatientAsync(string patientId, PatientUpdateRequest request);
     }
 }

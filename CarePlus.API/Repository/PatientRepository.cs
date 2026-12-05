@@ -47,6 +47,27 @@ namespace CarePlus.API.Repository
             return _context.Patients.AnyAsync(p => p.IdentityCardNumber == identityCardNumber);
         }
 
+        public async Task<(bool EmailExists, bool PhoneExists)> FindContactConflictsAsync(
+            long userId, string email, string? phone)
+        {
+            var otherUsers = _context.Users.AsNoTracking().Where(user => user.UserId != userId);
+            var emailKey = email.ToUpperInvariant();
+            var emailExists = await otherUsers.AnyAsync(user => user.Email.ToUpper() == emailKey);
+            var phoneExists = false;
+            if (phone != null)
+            {
+                var nationalNumber = phone[3..];
+                var localNumber = "0" + nationalNumber;
+                var countryNumber = "60" + nationalNumber;
+                phoneExists = await otherUsers.Where(user => user.Phone != null)
+                    .Select(user => user.Phone!.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", ""))
+                    .AnyAsync(value => value == phone || value == localNumber || value == countryNumber);
+            }
+            return (emailExists, phoneExists);
+        }
+
+        public Task SaveChangesAsync() => _context.SaveChangesAsync();
+
         public async Task<Patient?> GetPatientByIdAsync(string id)
         {
             return await _context.Patients.Include(p => p.User).FirstOrDefaultAsync(p => p.PatientId == id);

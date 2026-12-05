@@ -8,6 +8,10 @@ using CarePlus.API.Services.PatientServices.Interface;
 using CarePlus.API.Services.UserServices.Interface;
 using CarePlus.API.Extension;
 using CarePlus.API.Services.RegistrationEmailVerificationServices.Interface;
+using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using MySql.Data.MySqlClient;
 
 namespace CarePlus.API.Services.PatientServices
 {
@@ -151,9 +155,63 @@ namespace CarePlus.API.Services.PatientServices
             throw new NotImplementedException();
         }
 
-        public Task<ApiResponse<object>> UpdatePatientAsync()
+        public async Task<ApiResponse<object>> UpdatePatientAsync(string patientId, PatientUpdateRequest request)
         {
-            throw new NotImplementedException();
+            var name = request.Name?.Trim() ?? string.Empty;
+            var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+            var hasPhone = !string.IsNullOrWhiteSpace(request.Phone);
+            var phone = hasPhone ? MalaysianPhoneNumber.Normalize(request.Phone!) : null;
+            var address = request.Address?.Trim() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(patientId))
+                return ApiResponse<object>.Fail("Patient ID is required.", 400);
+            if (name.Length < 2 || name.Length > 100)
+                return ApiResponse<object>.Fail("Name must be between 2 and 100 characters.", 400);
+            if (email.Length > 254 || !new EmailAddressAttribute().IsValid(email))
+                return ApiResponse<object>.Fail("Enter a valid email address.", 400);
+            if (hasPhone && (phone == null || !Regex.IsMatch(request.Phone!, @"^[+\d\s()-]+$")))
+                return ApiResponse<object>.Fail("Enter a valid Malaysian mobile number, such as 0123456789 or +60123456789.", 400);
+            if (address.Length > 200 || (address.Length > 0 && address.Length < 5))
+                return ApiResponse<object>.Fail("Address must be blank or between 5 and 200 characters.", 400);
+
+            try
+            {
+                var patient = await _patientRepo.GetPatientByIdAsync(patientId.Trim());
+                if (patient?.User == null)
+                    return ApiResponse<object>.Fail("Patient not found.", 404);
+
+                var conflicts = await _patientRepo.FindContactConflictsAsync(patient.UserId, email, phone);
+                if (conflicts.EmailExists)
+                    return ApiResponse<object>.Fail("Email already belongs to another account.", 409);
+                if (conflicts.PhoneExists)
+                    return ApiResponse<object>.Fail("Phone number already belongs to another account.", 409);
+
+                await using var transaction = await _db.Database.BeginTransactionAsync();
+                patient.User.Name = name;
+                patient.User.Email = email;
+                patient.User.Phone = phone;
+                patient.Address = address;
+                await _patientRepo.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return ApiResponse<object>.Ok(new PatientRetrieveResponse
+                {
+                    PatientId = patient.PatientId,
+                    UserId = patient.UserId,
+                    Username = patient.User.Username,
+                    Name = patient.User.Name,
+                    Email = patient.User.Email,
+                    Phone = patient.User.Phone ?? string.Empty,
+                    Status = patient.User.Status,
+                    Gender = patient.Gender == 'M' ? "Male" : patient.Gender == 'F' ? "Female" : "Other",
+                    DateOfBirth = patient.DateOfBirth.HasValue ? DateOnly.FromDateTime(patient.DateOfBirth.Value) : null,
+                    Address = patient.Address ?? string.Empty,
+                }, "Patient updated successfully.");
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is MySqlException { Number: 1062 })
+            {
+                return ApiResponse<object>.Fail("Email or phone number already belongs to another account.", 409);
+            }
         }
 
         private static bool TryReadIdentityCard(string value, out string digits, out DateOnly dateOfBirth, out char gender)

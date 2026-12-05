@@ -15,6 +15,8 @@ namespace CarePlus.API.Repository.Interface
         Task<List<Patient>> GetAllPatientsAsync();
         Task<List<Patient>> GetAllPatientsByAsync(Expression<Func<Patient, bool>> predicate);
         Task<bool> IdentityCardExistsAsync(string identityCardNumber);
+        Task<(bool EmailExists, bool PhoneExists)> FindContactConflictsAsync(long userId, string email, string? phone);
+        Task SaveChangesAsync();
         Task<List<DeliveryAddress>> GetDeliveryAddressesAsync(string patientId);
         Task<DeliveryAddress?> GetDeliveryAddressAsync(long id, string patientId);
         Task<DeliveryAddress> AddDeliveryAddressAsync(DeliveryAddress address);

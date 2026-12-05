@@ -139,6 +139,13 @@ namespace CarePlus.API.Controllers
             return Ok(await _passwordResetServices.ResetPasswordAsync(request, cancellationToken));
         }
 
+        [Authorize(Roles = "Admin")]
+        [HttpPut("{patientId}")]
+        public async Task<IActionResult> UpdatePatient(string patientId, PatientUpdateRequest request)
+        {
+            return this.ApiResult(await _patientServices.UpdatePatientAsync(patientId, request));
+        }
+
         [Authorize(Roles = "Admin,Doctor,Pharmacist")]
         [HttpGet("Retrieve")]
         public async Task<IActionResult> PatientRetrieve()
