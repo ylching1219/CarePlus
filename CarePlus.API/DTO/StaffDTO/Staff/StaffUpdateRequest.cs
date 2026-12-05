@@ -15,5 +15,20 @@ namespace CarePlus.API.DTO.StaffDTO
         public string? Status { get; init; }
 
         public string? Role { get; init; }
+
+        [StringLength(50)]
+        public string? LicenseNumber { get; init; }
+
+        [StringLength(100)]
+        public string? Specialization { get; init; }
+
+        [StringLength(150)]
+        public string? Qualification { get; init; }
+
+        [StringLength(150)]
+        public string? Certification { get; init; }
+
+        [Range(0, 80, ErrorMessage = "Years of experience must be between 0 and 80.")]
+        public int? YearsOfExperience { get; init; }
     }
 }

@@ -3,10 +3,14 @@ using CarePlus.API.DTO.StaffDTO;
 using CarePlus.API.DTO.UserDTO;
 using CarePlus.API.Models.Patient;
 using CarePlus.API.Models.User.Staff;
+using CarePlus.API.Models.User.Staff.Doctor;
+using CarePlus.API.Models.User.Staff.Pharmacist;
 using CarePlus.API.Repository.Interface;
 using CarePlus.API.Services.CounterServices.Interface;
 using CarePlus.API.Services.StaffService.Interface;
 using CarePlus.API.Services.UserServices.Interface;
+using Microsoft.EntityFrameworkCore;
+using MySql.Data.MySqlClient;
 
 namespace CarePlus.API.Services.StaffService
 {
@@ -173,59 +177,80 @@ namespace CarePlus.API.Services.StaffService
         {
             try
             {
-                var staff = await _staffRepo.GetStaffByIdAsync(request.StaffId);
+                if (string.IsNullOrWhiteSpace(request.StaffId))
+                    return ApiResponse<object>.Fail("Staff ID is required.", 400);
+
+                var staff = await _staffRepo.GetStaffByIdAsync(request.StaffId.Trim());
 
                 if (staff == null)
                 {
                     return ApiResponse<object>.Fail("Staff not found", 404);
                 }
 
-                if (!string.IsNullOrWhiteSpace(request.Name))
+                if (request.Role != null && request.Role.Trim() != staff.Role)
+                    return ApiResponse<object>.Fail("An existing staff member's role cannot be changed.", 400);
+
+                var name = request.Name?.Trim();
+                var phone = request.Phone?.Trim();
+                var status = request.Status?.Trim();
+                var license = request.LicenseNumber?.Trim();
+                var specialization = request.Specialization?.Trim();
+                var qualification = request.Qualification?.Trim();
+                var certification = request.Certification?.Trim();
+
+                if (name != null && (name.Length < 3 || name.Length > 100))
+                    return ApiResponse<object>.Fail("Name must be between 3 and 100 characters.", 400);
+                if (phone?.Length > 20)
+                    return ApiResponse<object>.Fail("Phone number cannot exceed 20 characters.", 400);
+                if (status != null && status != "Active" && status != "Inactive" && status != "Suspended")
+                    return ApiResponse<object>.Fail("Invalid status input.", 400);
+
+                var hasProfessionalDetails = license != null || specialization != null || qualification != null
+                    || certification != null || request.YearsOfExperience != null;
+                if (hasProfessionalDetails && staff is not Doctor && staff is not Pharmacist)
+                    return ApiResponse<object>.Fail("Professional details require a Doctor or Pharmacist profile.", 400);
+                if (staff is Doctor && certification != null)
+                    return ApiResponse<object>.Fail("Certification is only available for Pharmacists.", 400);
+                if (staff is Pharmacist && specialization != null)
+                    return ApiResponse<object>.Fail("Specialization is only available for Doctors.", 400);
+                if (license != null && (license.Length == 0 || license.Length > 50))
+                    return ApiResponse<object>.Fail("License number is required and cannot exceed 50 characters.", 400);
+                if (specialization != null && (specialization.Length == 0 || specialization.Length > 100))
+                    return ApiResponse<object>.Fail("Specialization is required and cannot exceed 100 characters.", 400);
+                if (qualification != null && (qualification.Length == 0 || qualification.Length > 150))
+                    return ApiResponse<object>.Fail("Qualification is required and cannot exceed 150 characters.", 400);
+                if (certification?.Length > 150)
+                    return ApiResponse<object>.Fail("Certification cannot exceed 150 characters.", 400);
+                if (request.YearsOfExperience is < 0 or > 80)
+                    return ApiResponse<object>.Fail("Years of experience must be between 0 and 80.", 400);
+                if (license != null && await _staffRepo.LicenseNumberExistsAsync(staff.Role, license, staff.StaffId))
+                    return ApiResponse<object>.Fail("License number already belongs to another staff member.", 409);
+
+                if (name != null) staff.User.Name = name;
+                if (!string.IsNullOrWhiteSpace(phone)) staff.User.Phone = phone;
+                if (status != null) staff.User.Status = status;
+                if (staff is Doctor doctor)
                 {
-                    staff.User.Name = request.Name.Trim();
+                    if (license != null) doctor.LicenseNumber = license;
+                    if (specialization != null) doctor.Specialization = specialization;
+                    if (qualification != null) doctor.Qualification = qualification;
+                    if (request.YearsOfExperience != null) doctor.YearsOfExperience = request.YearsOfExperience.Value;
+                }
+                if (staff is Pharmacist pharmacist)
+                {
+                    if (license != null) pharmacist.LicenseNumber = license;
+                    if (qualification != null) pharmacist.Qualification = qualification;
+                    if (certification != null) pharmacist.Certification = certification.Length == 0 ? null : certification;
+                    if (request.YearsOfExperience != null) pharmacist.YearsOfExperience = request.YearsOfExperience.Value;
                 }
 
-                if (!string.IsNullOrWhiteSpace(request.Phone))
-                {
-                    staff.User.Phone = request.Phone.Trim();
-                }
-
-                if (!string.IsNullOrWhiteSpace(request.Status))
-                {
-                    var status = request.Status.Trim();
-
-                    if (status != "Active" &&
-                        status != "Inactive" &&
-                        status != "Suspended")
-                    {
-                        return ApiResponse<object>.Fail("Invalid status input", 400);
-                    }
-
-                    staff.User.Status = status;
-                }
-
-                if (!string.IsNullOrWhiteSpace(request.Role))
-                {
-                    var role = request.Role.Trim();
-
-                    if (role != "Pharmacist" &&
-                        role != "Doctor" &&
-                        role != "Admin")
-                    {
-                        return ApiResponse<object>.Fail("Invalid staff role.", 400);
-                    }
-
-                    staff.Role = role;
-                }
-
-                var success = await _staffRepo.UpdateStaffAsync(staff);
-
-                if (!success)
-                {
-                    return ApiResponse<object>.Fail("Failed to update staff", 500);
-                }
+                await _staffRepo.SaveChangesAsync();
 
                 return ApiResponse<object>.Ok(null);
+            }
+            catch (DbUpdateException exception) when (exception.InnerException is MySqlException { Number: 1062 })
+            {
+                return ApiResponse<object>.Fail("License number or phone number already belongs to another account.", 409);
             }
             catch (Exception)
             {

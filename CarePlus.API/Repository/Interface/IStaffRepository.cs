@@ -9,6 +9,8 @@ namespace CarePlus.API.Repository.Interface
         Task<Staff?> GetStaffByUserIdAsync(long userId);
         Task<string> CreateStaffAsync(Staff staff);
         Task<bool> UpdateStaffAsync(Staff staff);
+        Task<bool> LicenseNumberExistsAsync(string role, string licenseNumber, string excludedStaffId);
+        Task SaveChangesAsync();
         Task<List<Staff>> GetAllStaffsAsync();
         Task<List<Staff>> GetAllStaffsByAsync(Expression<Func<Staff, bool>> predicate);
     }

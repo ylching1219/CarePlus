@@ -44,6 +44,20 @@ namespace CarePlus.API.Repository
             return await _context.Staffs.Include(s => s.User).FirstOrDefaultAsync(s => s.StaffId == id);
         }
 
+        public Task<bool> LicenseNumberExistsAsync(string role, string licenseNumber, string excludedStaffId)
+        {
+            return role == "Doctor"
+                ? _context.Doctors.AnyAsync(doctor => doctor.StaffId != excludedStaffId && doctor.LicenseNumber == licenseNumber)
+                : _context.Pharmacists.AnyAsync(pharmacist => pharmacist.StaffId != excludedStaffId && pharmacist.LicenseNumber == licenseNumber);
+        }
+
+        public async Task SaveChangesAsync()
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
         public async Task<bool> UpdateStaffAsync(Staff staff)
         {
             _context.Staffs.Update(staff);

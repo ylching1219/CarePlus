@@ -61,7 +61,7 @@ namespace CarePlus.API.Controllers
         [HttpPut("UpdateStaff")]
         public async Task<IActionResult> UpdateStaff(StaffUpdateRequest request)
         {
-            return Ok(await _staffServices.UpdateStaffAsync(request));
+            return this.ApiResult(await _staffServices.UpdateStaffAsync(request));
         }
     }
 }
